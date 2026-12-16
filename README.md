@@ -41,10 +41,19 @@ is what Claude reads.
 - **Claude itself can still read a granted secret** if it tries. This keeps
   values out of the transcript by accident and away from other sessions and
   processes. It doesn't hide them from the session you granted.
+- **The boundary is the session's process tree.** Anything that can run a
+  command inside it (another tool typing into its tmux pane, or a debugger
+  attached to one of its child processes) is inside the boundary.
+- A session's window is set by its first grant: `revoke` then `add` can't
+  push it out. After it passes, a new grant (and unlock) starts a new one.
 - A resumed session (`claude --resume`) is a new process, so it needs a new grant.
-- Output scrubbing covers the command's stdout and stderr only.
+- Output scrubbing covers the command's stdout and stderr only, and only
+  values of 4 characters or more.
+- "Wiped" means the agent exits and macOS reclaims its memory; Go can't
+  reliably zero every copy before that.
 
 ## Develop
 
 `make test` runs unit tests and integration tests against a real agent with a
-fake `op`. `make build` builds `./session-secrets`.
+fake `op`. `make build` builds `./session-secrets`, signed with macOS's
+hardened runtime; a plain `go build` skips that protection.

@@ -20,7 +20,10 @@ them over a pipe. The agent:
   Claude Code process (pid plus start time) that made the grant;
 - exits, zeroing its copies, at the wall-clock deadline or when that Claude
   Code process ends;
-- disables core dumps and debugger attachment.
+- disables core dumps and debugger attachment, and is signed with the
+  hardened runtime so the OS enforces that from launch;
+- keeps the session's deadline across a revoke, so a session can't extend
+  its window by revoking and re-granting while 1Password's unlock is cached.
 
 Secrets reach commands only through `run`, which sets environment variables
 for one child process and scrubs the values from its output.
