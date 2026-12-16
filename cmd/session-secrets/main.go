@@ -39,7 +39,7 @@ const usage = `session-secrets: secrets for one Claude Code session, held in mem
       Wipe every secret for this session now.
 
 Secrets are also wiped when the Claude Code session ends.
-Stores: 1password (op://...; honours OP_ACCOUNT).
+Stores: 1password (op://...; search covers every signed-in account).
 `
 
 func main() {

@@ -18,7 +18,7 @@ tool. Its whole point is that values never appear in the transcript.
    ```
    session-secrets search cloudflare
    ```
-   Prints item, vault, field, type and an `op://…` reference. Never values.
+   Prints item, vault, field, type and a reference. Never values.
    Pick the field whose type is `CONCEALED` unless the task says otherwise.
 
 2. **Grant it** with an expiry that matches the work, not the maximum:
@@ -59,10 +59,13 @@ tool. Its whole point is that values never appear in the transcript.
 
 ## Stores and accounts
 
-- `op://` is 1Password. With more than one 1Password account signed in, set
-  `OP_ACCOUNT` for `search` and `add` (e.g. `OP_ACCOUNT=my.1password.com
-  session-secrets add …`). Which account holds what is user-specific: check
-  the user's CLAUDE.md, or ask.
+- `op://` is 1Password. `search` covers every signed-in account (or only
+  `OP_ACCOUNT`, if set) and each reference it prints ends in
+  `?account=…`. Copy references into `add` exactly as printed: the account
+  tag tells `add` where to look, so you never need to know or guess it.
+- Search matches item titles, subtitles and tags, not field names. If an
+  item is found but the field you want isn't obvious, its fields are all
+  listed: pick by label and type.
 - `search --store NAME` limits a search to one store.
 
 ## Errors
