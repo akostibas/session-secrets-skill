@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -47,6 +48,8 @@ func main() {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
+	// No core dumps from any mode: each one can hold secrets in memory.
+	_ = syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{})
 	cmd, args := os.Args[1], os.Args[2:]
 	var err error
 	switch cmd {
@@ -162,6 +165,7 @@ func cmdAdd(args []string) error {
 		return err
 	}
 
+	sweep(filepath.Dir(sock))
 	unlock, err := lockFile(sock + ".lock")
 	if err != nil {
 		return err
@@ -175,7 +179,7 @@ func cmdAdd(args []string) error {
 	var expires time.Time
 	if running {
 		if ttlArg != "" {
-			return fmt.Errorf("secrets are already granted until %s; --ttl can't change that. Leave it off to add to that grant, or revoke and start a new one", fmtExpiry(cur.Expires))
+			return fmt.Errorf("secrets are already granted until %s; --ttl can't change that. Leave it off to add to that grant", fmtExpiry(cur.Expires))
 		}
 		expires = cur.Expires
 	} else {
@@ -187,6 +191,16 @@ func cmdAdd(args []string) error {
 			return err
 		}
 		expires = time.Now().Add(ttl).Round(0)
+		// A revoke doesn't reset the session's window: until the first
+		// grant's deadline passes, a new grant can't outlast it.
+		if prev, ok := readDeadline(sock); ok && time.Now().Before(prev) && expires.After(prev) {
+			expires = prev
+			fmt.Fprintf(os.Stderr, "note: this session's grant window ends %s; capped to that\n", fmtExpiry(prev))
+		} else if !ok || !time.Now().Before(prev) {
+			if err := writeDeadline(sock, expires); err != nil {
+				return err
+			}
+		}
 	}
 
 	vals, err := store.FetchAll(refs)
@@ -215,6 +229,7 @@ func startAgent(cfg agentConfig) error {
 		return err
 	}
 	cmd := exec.Command(self, "__agent")
+	cmd.Env = []string{} // nothing inherited, e.g. DYLD_* or a stray TMPDIR
 	// Own session: survives this command and Claude Code's process-group cleanup.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in, err := cmd.StdinPipe()
@@ -341,6 +356,31 @@ func cmdRevoke() error {
 	return nil
 }
 
+// The deadline file holds only a timestamp, never a secret.
+func readDeadline(sock string) (time.Time, bool) {
+	b, err := os.ReadFile(sock + ".deadline")
+	if err != nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	return t, err == nil
+}
+
+func writeDeadline(sock string, t time.Time) error {
+	return os.WriteFile(sock+".deadline", []byte(t.UTC().Format(time.RFC3339)+"\n"), 0o600)
+}
+
+// sweep removes the lock and deadline files of sessions that have ended.
+func sweep(dir string) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.sock.*"))
+	for _, f := range files {
+		var id proc.ID
+		if _, err := fmt.Sscanf(filepath.Base(f), "%d-%d.sock.", &id.PID, &id.Start); err == nil && !proc.Alive(id) {
+			_ = os.Remove(f)
+		}
+	}
+}
+
 func lockFile(path string) (func(), error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -354,8 +394,20 @@ func lockFile(path string) (func(), error) {
 }
 
 func fmtExpiry(t time.Time) string {
-	left := time.Until(t).Round(time.Minute)
-	return fmt.Sprintf("%s (in %s)", t.Local().Format("2006-01-02 15:04"), strings.TrimSuffix(left.String(), "0s"))
+	left := time.Until(t)
+	switch {
+	case left < 0:
+		left = 0
+	case left < time.Minute:
+		left = left.Round(time.Second)
+	default:
+		left = left.Round(time.Minute)
+	}
+	in := left.String()
+	if left >= time.Minute {
+		in = strings.TrimSuffix(in, "0s")
+	}
+	return fmt.Sprintf("%s (in %s)", t.Local().Format("2006-01-02 15:04"), in)
 }
 
 func keys(m map[string]string) []string {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"strconv"
 
 	"golang.org/x/sys/unix"
 )
@@ -33,6 +32,10 @@ func lookup(pid int) (info, error) {
 	}
 	// The kernel returns a zeroed record rather than an error for a missing pid.
 	if int(k.Proc.P_pid) != pid {
+		return info{}, ErrNotFound
+	}
+	// An exited process lingers as a zombie until its parent reaps it.
+	if k.Proc.P_stat == sZomb {
 		return info{}, ErrNotFound
 	}
 	tv := k.Proc.P_starttime
@@ -74,9 +77,10 @@ func ancestors(pid int) ([]info, error) {
 	return out, nil
 }
 
-// AnchorEnv overrides the anchor with a pid; it must still be an ancestor of
-// the caller. Used by tests, which run outside Claude Code.
-const AnchorEnv = "SESSION_SECRETS_ANCHOR_PID"
+const sZomb = 5 // SZOMB in <sys/proc.h>
+
+// anchorOverride is set only in builds tagged testanchor (see anchor_test_override.go).
+var anchorOverride func(chain []info) (ID, error)
 
 // Anchor finds the Claude Code process the caller runs under: the nearest
 // ancestor named "claude". That process defines the session.
@@ -85,17 +89,8 @@ func Anchor() (ID, error) {
 	if err != nil {
 		return ID{}, err
 	}
-	if v := os.Getenv(AnchorEnv); v != "" {
-		want, err := strconv.Atoi(v)
-		if err != nil || want <= 1 {
-			return ID{}, fmt.Errorf("%s=%q is not a usable pid", AnchorEnv, v)
-		}
-		for _, p := range chain[1:] {
-			if p.id.PID == want {
-				return p.id, nil
-			}
-		}
-		return ID{}, fmt.Errorf("%s=%d is not an ancestor of this process", AnchorEnv, want)
+	if anchorOverride != nil {
+		return anchorOverride(chain)
 	}
 	for _, p := range chain[1:] {
 		if p.comm == "claude" {

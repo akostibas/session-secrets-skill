@@ -4,8 +4,11 @@ BIN_DIR   ?= $(HOME)/bin
 
 .PHONY: build install test clean
 
+# Hardened runtime (ad-hoc signed): from the first instruction, macOS refuses
+# DYLD_* injection and other same-user processes' task-port and debugger access.
 build:
 	go build -ldflags "-X main.version=$(VERSION)" -o session-secrets ./cmd/session-secrets
+	codesign --force --sign - --options runtime session-secrets
 
 # Builds before touching the install, so a failed build leaves the old one working.
 install: build

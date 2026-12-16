@@ -31,6 +31,9 @@ func agentMain() error {
 		return fmt.Errorf("read config: %w", err)
 	}
 	os.Stdin.Close()
+	if cfg.Expires.After(time.Now().Add(maxTTL)) {
+		return fmt.Errorf("expiry %s is more than %s away", cfg.Expires, maxTTL)
+	}
 	a := &agent{cfg: cfg, secrets: map[string][]byte{}}
 	for k, v := range cfg.Secrets {
 		a.secrets[k] = []byte(v)
@@ -112,6 +115,11 @@ func (a *agent) serve(c *net.UnixConn) {
 	}
 
 	a.mu.Lock()
+	// Again under the lock: the Mac may have slept since the check above.
+	if a.expired() {
+		a.mu.Unlock()
+		a.shutdown()
+	}
 	switch req.Op {
 	case "get":
 		out := map[string]string{}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"syscall"
 	"time"
 
 	"github.com/akostibas/session-secrets-skill/internal/proc"
@@ -49,8 +50,9 @@ func socketDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !st.IsDir() || st.Mode().Perm() != 0o700 {
-		return "", fmt.Errorf("%s must be a directory with mode 0700", dir)
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !st.IsDir() || st.Mode().Perm() != 0o700 || !ok || int(sys.Uid) != os.Getuid() {
+		return "", fmt.Errorf("%s must be a directory you own with mode 0700", dir)
 	}
 	return dir, nil
 }

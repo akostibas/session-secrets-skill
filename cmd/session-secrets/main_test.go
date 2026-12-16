@@ -39,13 +39,26 @@ func TestRedactor(t *testing.T) {
 	}
 }
 
+func TestRedactorLongLineSplit(t *testing.T) {
+	var out bytes.Buffer
+	secret := "s3cr3t-value-xyz"
+	r := newRedactor(&out, map[string]string{"S": secret})
+	filler := strings.Repeat("a", maxHold-5)
+	r.Write([]byte(filler + secret[:8]))
+	r.Write([]byte(secret[8:] + " tail"))
+	r.Flush()
+	if strings.Contains(out.String(), secret[:8]) || !strings.HasSuffix(out.String(), "<redacted:S> tail") {
+		t.Fatalf("secret split across the hold limit leaked: ...%q", out.String()[len(out.String())-40:])
+	}
+}
+
 // Integration: a real agent anchored to a throwaway shell, with a fake op.
 
 func build(t *testing.T) (bin, fakeOp string) {
 	t.Helper()
 	dir := t.TempDir()
 	bin = filepath.Join(dir, "session-secrets")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-tags", "testanchor", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	fakeOp = filepath.Join(dir, "op")
@@ -161,5 +174,13 @@ func TestOutsiderRefused(t *testing.T) {
 	json.NewDecoder(c).Decode(&resp)
 	if !strings.HasPrefix(resp.Err, "refused") || len(resp.Secrets) != 0 {
 		t.Fatalf("outsider was served: %+v", resp)
+	}
+}
+
+func TestRevokeDoesNotResetWindow(t *testing.T) {
+	bin, op := build(t)
+	out, _ := runSession(t, bin, op, `"$B" add --ttl 3s X=op://v/i/x && "$B" revoke && "$B" add --ttl 1h X=op://v/i/x 2>&1; "$B" list; true`)
+	if !strings.Contains(out, "capped") || strings.Contains(out, "(in 1h") {
+		t.Fatalf("revoke + add extended the window:\n%s", out)
 	}
 }
