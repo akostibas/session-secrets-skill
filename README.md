@@ -1,3 +1,5 @@
+![1Password access prompts popping up one after another until they bury the screen](docs/banner.gif)
+
 # session-secrets
 
 Lets a Claude Code session use secrets from your password manager after
