@@ -50,6 +50,10 @@ tool. Its whole point is that values never appear in the transcript.
 - Never print, echo, `cat` or log a secret value, or write it to a file,
   even to "check it works". To check, run the real command, or test for presence:
   `session-secrets run X -- sh -c 'test -n "$X" && echo set'`.
+- Never run `ps` with `e`/`-E` (e.g. `ps eww`): it prints other processes'
+  environments, including secrets other sessions are using.
+- While a `run` command runs, its secrets are readable by other processes
+  of the same user. Prefer short commands over long-running servers.
 - Output scrubbing is a safety net, not permission. It only covers the
   command's stdout/stderr. Files it writes and network calls are not
   scrubbed, and transformed values (base64, URL-encoded) are not caught.

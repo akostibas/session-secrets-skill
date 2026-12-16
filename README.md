@@ -41,6 +41,11 @@ is what Claude reads.
 - **Claude itself can still read a granted secret** if it tries. This keeps
   values out of the transcript by accident and away from other sessions and
   processes. It doesn't hide them from the session you granted.
+- **While a `run` command runs, other processes of yours can read its
+  secrets** (`ps eww` shows a program's environment; only Apple's own
+  binaries are exempt). This is a macOS limit shared by `op run`, direnv
+  and anything that passes secrets as environment variables. Fetching and
+  holding secrets doesn't have this exposure; only `run` does.
 - **The boundary is the session's process tree.** Anything that can run a
   command inside it (another tool typing into its tmux pane, or a debugger
   attached to one of its child processes) is inside the boundary.

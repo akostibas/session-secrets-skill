@@ -46,3 +46,6 @@ for one child process and scrubs the values from its output.
 - Anything the granted session starts, including long-running background
   processes, can read the secrets. That is accepted: the session is trusted.
 - macOS-specific (peer pid via `LOCAL_PEERPID`, process info via sysctl).
+- `run` delivers secrets as environment variables, which macOS exposes to
+  same-user processes (`KERN_PROCARGS2`) for any non-Apple binary while it
+  runs. Fetching uses `op inject` over a pipe so nothing else does.

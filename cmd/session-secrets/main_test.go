@@ -63,10 +63,8 @@ func build(t *testing.T) (bin, fakeOp string) {
 	}
 	fakeOp = filepath.Join(dir, "op")
 	script := `#!/bin/bash
-[ "$1" = run ] || exit 1
-shift; while [ "$1" != "--" ]; do shift; done; shift
-while IFS='=' read -r k v; do case "$v" in op://*) export "$k=secret-${v##*/}-value";; esac; done < <(env)
-exec "$@"
+[ "$1" = inject ] || { echo "fake op: only inject" >&2; exit 1; }
+perl -pe 's/\{\{\s*op:\/\/[^}]*\/([^\/}]+?)\s*\}\}/secret-$1-value/g'
 `
 	if err := os.WriteFile(fakeOp, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

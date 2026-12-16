@@ -2,8 +2,9 @@ package store
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -19,9 +20,6 @@ type OnePassword struct{}
 
 func (*OnePassword) Name() string   { return "1password" }
 func (*OnePassword) Scheme() string { return "op://" }
-
-// DumpCommand is the hidden subcommand op runs to hand resolved values back.
-const DumpCommand = "__op-dump"
 
 func opBin() string {
 	// Test seam: lets tests stand in a fake op.
@@ -50,9 +48,9 @@ func splitAccount(ref string) (bare, account string) {
 	return base + "?" + q.Encode(), account
 }
 
-// Fetch resolves refs with one `op run` per account, so the user sees one
-// prompt each. op puts the values in our child's environment; the child
-// prints them back over a pipe, never to the terminal.
+// Fetch resolves refs with one `op inject` per account, so the user sees one
+// prompt each. Values come back over a pipe: never in an environment, which
+// other same-user processes can read on macOS.
 func (*OnePassword) Fetch(refs map[string]string) (map[string]string, error) {
 	byAccount := map[string]map[string]string{}
 	for name, ref := range refs {
@@ -64,7 +62,7 @@ func (*OnePassword) Fetch(refs map[string]string) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	for acct, group := range byAccount {
-		vals, err := opRun(acct, group)
+		vals, err := opInject(acct, group)
 		if err != nil {
 			return nil, err
 		}
@@ -73,49 +71,41 @@ func (*OnePassword) Fetch(refs map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
-func opRun(account string, refs map[string]string) (map[string]string, error) {
-	self, err := os.Executable()
-	if err != nil {
+// opInject fills a template with random markers around each value, so values
+// may hold anything, newlines included.
+func opInject(account string, refs map[string]string) (map[string]string, error) {
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	args := []string{"run", "--no-masking"}
+	mark := hex.EncodeToString(nonce)
+	var tmpl strings.Builder
+	for name, ref := range refs {
+		fmt.Fprintf(&tmpl, "<%s:%s>{{ %s }}</%s>\n", mark, name, ref, mark)
+	}
+	args := []string{"inject"}
 	if account != "" {
 		args = append(args, "--account", account)
 	}
-	args = append(args, "--", self, DumpCommand)
-	env := os.Environ()
+	got, err := opJSON([]byte(tmpl.String()), args...)
+	if err != nil {
+		return nil, err
+	}
+	vals := map[string]string{}
+	rest := string(got)
 	for name, ref := range refs {
-		args = append(args, name)
-		env = append(env, name+"="+ref)
-	}
-	cmd := exec.Command(opBin(), args...)
-	cmd.Env = env
-	cmd.Stderr = os.Stderr
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("op run: %w", err)
-	}
-	var vals map[string]string
-	if err := json.Unmarshal(out.Bytes(), &vals); err != nil {
-		return nil, errors.New("op run returned unreadable output")
-	}
-	for name, ref := range refs {
-		v, ok := vals[name]
-		if !ok || v == "" || v == ref {
+		open := "<" + mark + ":" + name + ">"
+		i := strings.Index(rest, open)
+		if i < 0 {
+			return nil, fmt.Errorf("%s: op inject output is missing it", name)
+		}
+		v, _, ok := strings.Cut(rest[i+len(open):], "</"+mark+">")
+		if !ok || v == "" || strings.Contains(v, "{{") {
 			return nil, fmt.Errorf("%s: %s did not resolve to a value", name, ref)
 		}
+		vals[name] = v
 	}
 	return vals, nil
-}
-
-// Dump is DumpCommand's body: print the named env vars as JSON.
-func Dump(names []string, w io.Writer) error {
-	out := map[string]string{}
-	for _, n := range names {
-		out[n] = os.Getenv(n)
-	}
-	return json.NewEncoder(w).Encode(out)
 }
 
 type opItem struct {
@@ -228,7 +218,7 @@ func opJSON(stdin []byte, args ...string) ([]byte, error) {
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("op %s: %w", strings.Join(args[:2], " "), err)
+		return nil, fmt.Errorf("op %s: %w", args[0], err)
 	}
 	return out, nil
 }

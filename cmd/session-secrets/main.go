@@ -69,8 +69,6 @@ func main() {
 		fmt.Print(usage)
 	case "__agent":
 		err = agentMain()
-	case store.DumpCommand:
-		err = store.Dump(args, os.Stdout)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
 		os.Exit(2)
